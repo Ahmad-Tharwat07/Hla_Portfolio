@@ -54,44 +54,41 @@
     }
     requestAnimationFrame(tick);
 
-    strip.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') hovering = true; });
-    strip.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hovering = false; });
-
-    strip.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Shared drag logic for mouse and touch.
+    function begin(cx, cy) {
       pointerDown = true;
       dragging = false;
       suppressClick = false;
-      startX = lastX = e.clientX;
-      startY = e.clientY;
+      startX = lastX = cx;
+      startY = cy;
       startOffset = x;
       lastT = performance.now();
       velocity = 0;
-    });
-
-    strip.addEventListener('pointermove', function (e) {
-      if (!pointerDown) return;
-      var dx = e.clientX - startX;
-      var dy = e.clientY - startY;
+    }
+    // Returns true while the gesture is a horizontal drag of the strip.
+    function move(cx, cy) {
+      if (!pointerDown) return false;
+      var dx = cx - startX;
+      var dy = cy - startY;
       if (!dragging) {
-        if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy)) return;
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return false;
+        if (Math.abs(dx) <= Math.abs(dy)) { pointerDown = false; return false; } // vertical: let the page scroll
         dragging = true;
         strip.classList.add('dragging');
-        try { strip.setPointerCapture(e.pointerId); } catch (err) {}
       }
       var now = performance.now();
       var step = now - lastT;
-      if (step > 0) velocity = (e.clientX - lastX) / step;
-      lastX = e.clientX;
+      if (step > 0) velocity = (cx - lastX) / step;
+      lastX = cx;
       lastT = now;
       x = startOffset + dx;
       wrap();
       startOffset = x - dx;  // keep finger anchored after wrapping
       render();
-    });
-
+      return true;
+    }
     function endDrag() {
-      if (!pointerDown) return;
+      if (!pointerDown && !dragging) return;
       pointerDown = false;
       if (dragging) {
         dragging = false;
@@ -102,8 +99,30 @@
         resumeAt = performance.now() + 1500;
       }
     }
-    strip.addEventListener('pointerup', endDrag);
-    strip.addEventListener('pointercancel', endDrag);
+
+    // Touch (phones / tablets)
+    strip.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) { endDrag(); return; }
+      begin(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    strip.addEventListener('touchmove', function (e) {
+      if (e.touches.length !== 1) return;
+      if (move(e.touches[0].clientX, e.touches[0].clientY) && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    strip.addEventListener('touchend', endDrag);
+    strip.addEventListener('touchcancel', endDrag);
+
+    // Mouse (desktop): drag + pause on hover
+    strip.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') hovering = true; });
+    strip.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hovering = false; });
+    strip.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      begin(e.clientX, e.clientY);
+    });
+    window.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'mouse') move(e.clientX, e.clientY);
+    });
+    window.addEventListener('pointerup', function (e) { if (e.pointerType === 'mouse') endDrag(); });
 
     // A drag must not also open the lightbox.
     strip.addEventListener('click', function (e) {
