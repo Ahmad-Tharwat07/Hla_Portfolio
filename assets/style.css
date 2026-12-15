@@ -262,15 +262,24 @@ h2 { margin: 0; font-size: 48px; color: var(--ink-dark); }
 
 /* ---------- Motion ---------- */
 @keyframes hhRise { from { opacity: 0; transform: translateY(70px) scale(.96); } to { opacity: 1; } }
-@keyframes hhSlide { to { transform: translateX(-50%); } }
 .reveal { animation: hhRise linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
-.track { animation: hhSlide 230s linear infinite; }
-.strip:hover .track { animation-play-state: paused; }
 @supports not (animation-timeline: view()) { .reveal { animation: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .reveal, .track { animation: none; }
-  .strip { overflow-x: auto; }
+  .reveal { animation: none; }
 }
+
+/* Archive strip: moved by assets/main.js (auto-slide + swipe/drag) */
+.strip {
+  touch-action: pan-y;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.strip.dragging { cursor: grabbing; }
+.strip.dragging .photo { cursor: grabbing; }
+.strip img { -webkit-user-drag: none; user-drag: none; }
+.track { will-change: transform; }
+.lightbox img { touch-action: pan-y; }
 
 /* ---------- Small screens ---------- */
 @media (max-width: 720px) {

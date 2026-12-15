@@ -11,6 +11,108 @@
 
   document.getElementById('year').textContent = new Date().getFullYear();
 
+  // ---------- Archive strip: auto-slide + swipe / drag ----------
+  var strip = document.querySelector('.strip');
+  if (strip && set) {
+    var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var SPEED = reduceMotion ? 0 : 0.035;   // px per ms of auto-slide
+    var x = 0;               // current offset (<= 0)
+    var velocity = 0;        // momentum after a swipe, px per ms
+    var hovering = false;
+    var dragging = false;
+    var pointerDown = false;
+    var startX = 0, startY = 0, startOffset = 0;
+    var lastX = 0, lastT = 0;
+    var suppressClick = false;
+    var resumeAt = 0;        // pause auto-slide briefly after a swipe
+    var prev = performance.now();
+
+    function loopWidth() { return set.offsetWidth; }
+    function wrap() {
+      var w = loopWidth();
+      if (!w) return;
+      while (x <= -w) x += w;
+      while (x > 0) x -= w;
+    }
+    function render() { track.style.transform = 'translate3d(' + x + 'px,0,0)'; }
+
+    function tick(now) {
+      var dt = Math.min(now - prev, 64);
+      prev = now;
+      if (!dragging) {
+        if (Math.abs(velocity) > 0.01) {
+          x += velocity * dt;
+          velocity *= Math.pow(0.95, dt / 16);
+        } else {
+          velocity = 0;
+          if (!hovering && now > resumeAt) x -= SPEED * dt;
+        }
+        wrap();
+        render();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+
+    strip.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') hovering = true; });
+    strip.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hovering = false; });
+
+    strip.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      pointerDown = true;
+      dragging = false;
+      suppressClick = false;
+      startX = lastX = e.clientX;
+      startY = e.clientY;
+      startOffset = x;
+      lastT = performance.now();
+      velocity = 0;
+    });
+
+    strip.addEventListener('pointermove', function (e) {
+      if (!pointerDown) return;
+      var dx = e.clientX - startX;
+      var dy = e.clientY - startY;
+      if (!dragging) {
+        if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy)) return;
+        dragging = true;
+        strip.classList.add('dragging');
+        try { strip.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      var now = performance.now();
+      var step = now - lastT;
+      if (step > 0) velocity = (e.clientX - lastX) / step;
+      lastX = e.clientX;
+      lastT = now;
+      x = startOffset + dx;
+      wrap();
+      startOffset = x - dx;  // keep finger anchored after wrapping
+      render();
+    });
+
+    function endDrag() {
+      if (!pointerDown) return;
+      pointerDown = false;
+      if (dragging) {
+        dragging = false;
+        suppressClick = true;
+        strip.classList.remove('dragging');
+        if (performance.now() - lastT > 80) velocity = 0;  // finger stopped before release
+        velocity = Math.max(-3, Math.min(3, velocity));
+        resumeAt = performance.now() + 1500;
+      }
+    }
+    strip.addEventListener('pointerup', endDrag);
+    strip.addEventListener('pointercancel', endDrag);
+
+    // A drag must not also open the lightbox.
+    strip.addEventListener('click', function (e) {
+      if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; }
+    }, true);
+
+    window.addEventListener('resize', wrap);
+  }
+
   // Lightbox over every photo on the page (duplicated strip excluded).
   var imgs = Array.prototype.slice.call(
     document.querySelectorAll('.photo img')
@@ -41,6 +143,24 @@
   box.querySelector('.lb-close').addEventListener('click', close);
   box.querySelector('.lb-prev').addEventListener('click', function () { show(current - 1); });
   box.querySelector('.lb-next').addEventListener('click', function () { show(current + 1); });
+  // Swipe left / right inside the lightbox on touch screens.
+  var touchX = null, touchY = null;
+  box.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) { touchX = null; return; }
+    touchX = e.touches[0].clientX;
+    touchY = e.touches[0].clientY;
+  }, { passive: true });
+  box.addEventListener('touchend', function (e) {
+    if (touchX === null) return;
+    var dx = e.changedTouches[0].clientX - touchX;
+    var dy = e.changedTouches[0].clientY - touchY;
+    touchX = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      show(current + (dx < 0 ? 1 : -1));
+      e.preventDefault();
+    }
+  });
+
   document.addEventListener('keydown', function (e) {
     if (!box.classList.contains('open')) return;
     if (e.key === 'Escape') close();
